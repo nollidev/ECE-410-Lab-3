@@ -43,7 +43,7 @@ ARCHITECTURE structural OF multi_cycle_datapath IS
     SIGNAL rs1_reg, rs2_reg, alu_reg       : STD_LOGIC_VECTOR(31 DOWNTO 0) := (OTHERS => '0');
     SIGNAL alu_result, src_a, src_b        : STD_LOGIC_VECTOR(31 DOWNTO 0) := (OTHERS => '0');
     SIGNAL address, result_mux_o           : STD_LOGIC_VECTOR(31 DOWNTO 0) := (OTHERS => '0');
-    SIGNAL alu_mux_o, write_data, data_reg : STD_LOGIC_VECTOR(31 DOWNTO 0) := (OTHERS => '0');
+    SIGNAL data_reg                      : STD_LOGIC_VECTOR(31 DOWNTO 0) := (OTHERS => '0');
 
 BEGIN
     --------------------------------------------------------------------
@@ -115,11 +115,11 @@ BEGIN
             rd_we    => reg_write
         );
 
-    dp_imm_ext : ENTITY work.extend_unit(behavioral)
+    dp_imm_ext : ENTITY work.extension_unit(behavioral)
         PORT MAP(
-            instr   => instruction(31 DOWNTO 7),
-            imm_sel => imm_sel,
-            imm_ext => imm_ext
+            din  => instruction(31 DOWNTO 7),
+            ctrl => imm_sel,
+            dout => imm_ext
         );
 
     --------------------------------------------------------------------

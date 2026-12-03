@@ -52,6 +52,7 @@ ARCHITECTURE behavioral OF multi_cycle_controller IS
         MEM_ADR,
         MEM_READ,
         MEM_WB,
+        ALU_EX,
         ALU_WB,
         MEM_W,
         BRANCH
@@ -74,8 +75,8 @@ ARCHITECTURE behavioral OF multi_cycle_controller IS
         U => "000",
         J => "001",
         I => "010",
-        S => "011",
-        B => "100",
+        S => "100",
+        B => "101",
         R => "111"
     );
 
@@ -174,51 +175,39 @@ BEGIN
         CASE current_state IS
             WHEN RESET_INIT =>
                 next_state   <= FETCH;
-                ir_write_s   <= '1';
-                pc_write_s   <= '1';
 
             WHEN FETCH =>
                 next_state   <= DECODE;
-                IF op_code = OPCODE_BEQ THEN
-                    alu_src_a_s  <= "00";
-                    alu_src_b_s  <= "01";
-                END IF;
+                ir_write_s   <= '1';
+                pc_write_s   <= '1';
 
             WHEN DECODE =>
                 CASE op_code IS
                     WHEN OPCODE_LW | OPCODE_SW =>
                         next_state   <= MEM_ADR;
-                        alu_src_a_s  <= "10";
-                        alu_src_b_s  <= "01";
-                        result_src_s <= "00";
 
                     WHEN OPCODE_ADD =>
-                        next_state   <= ALU_WB;
-                        reg_write_s  <= '1';
+                        next_state   <= ALU_EX;
 
                     WHEN OPCODE_BEQ =>
-                        next_state <= BRANCH;
-                        alu_src_a_s  <= "10";
-                        alu_src_b_s  <= "00";
-                        alu_ctrl_s   <= "101";
-                        result_src_s <= "00";
-                        pc_write_s <= zero_flag;
+                        next_state   <= BRANCH;
+                        alu_src_a_s  <= "00";
+                        alu_src_b_s  <= "01";
 
                     WHEN OTHERS =>
                         NULL;
                 END CASE;
 
             WHEN MEM_ADR =>
-                result_src_s <= "00";
-                adr_src_s    <= '1';
+                alu_src_a_s  <= "10";
+                alu_src_b_s  <= "01";
 
                 CASE instruction IS
                     WHEN LW =>
                         next_state <= MEM_READ;    
 
                     WHEN SW =>
-                        next_state   <= MEM_W;
-                        mem_write_s  <= '1';
+                        next_state <= MEM_W;
 
                     WHEN OTHERS =>
                         next_state <= FETCH;
@@ -226,13 +215,37 @@ BEGIN
 
             WHEN MEM_READ =>
                 next_state   <= MEM_WB;
+                adr_src_s    <= '1';
+                result_src_s <= "00";
+
+            WHEN MEM_WB =>
+                next_state   <= FETCH;
                 result_src_s <= "10";
                 reg_write_s  <= '1';
 
-            WHEN MEM_WB | ALU_WB | MEM_W | BRANCH =>
-                next_state    <= FETCH;
-                ir_write_s    <= '1';
-                pc_write_s    <= '1';
+            WHEN ALU_EX =>
+                next_state   <= ALU_WB;
+                alu_src_a_s  <= "10";
+                alu_src_b_s  <= "00";
+
+            WHEN ALU_WB =>
+                next_state   <= FETCH;
+                result_src_s <= "00";
+                reg_write_s  <= '1';
+
+            WHEN MEM_W =>
+                next_state   <= FETCH;
+                adr_src_s    <= '1';
+                result_src_s <= "00";
+                mem_write_s  <= '1';
+
+            WHEN BRANCH =>
+                next_state   <= FETCH;
+                alu_src_a_s  <= "10";
+                alu_src_b_s  <= "00";
+                alu_ctrl_s   <= "101";
+                result_src_s <= "00";
+                pc_write_s   <= zero_flag;
 
             WHEN OTHERS =>
                 next_state <= FETCH;

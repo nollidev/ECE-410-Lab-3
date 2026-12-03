@@ -37,13 +37,58 @@ BEGIN
         WAIT FOR 1 ns;
         reset <= '0';
         WAIT FOR 1 ns;
-        FOR i IN 0 TO 40 LOOP
+        FOR i IN 0 TO 99 LOOP
             clock <= '1';
             WAIT FOR 2 ns;
             clock <= '0';
             WAIT FOR 2 ns;
         END LOOP;
         WAIT;
+    END PROCESS;
+
+    PROCESS IS
+        VARIABLE cycle_count : NATURAL := 0;
+    BEGIN
+        WAIT UNTIL falling_edge(clock);
+        cycle_count := cycle_count + 1;
+        WAIT FOR 1 ns;
+
+        CASE cycle_count IS
+            WHEN 5 =>
+                ASSERT result = x"00000001"
+                    REPORT "lw x7 should read 1 from address 256"
+                    SEVERITY ERROR;
+            WHEN 10 =>
+                ASSERT result = x"00000005"
+                    REPORT "lw x8 should read 5 from address 260"
+                    SEVERITY ERROR;
+            WHEN 14 =>
+                ASSERT result = x"00000001"
+                    REPORT "the first add should produce 1 in x6"
+                    SEVERITY ERROR;
+            WHEN 28 =>
+                ASSERT result = x"00000002"
+                    REPORT "the second add should produce 2 in x6"
+                    SEVERITY ERROR;
+            WHEN 42 =>
+                ASSERT result = x"00000003"
+                    REPORT "the third add should produce 3 in x6"
+                    SEVERITY ERROR;
+            WHEN 56 =>
+                ASSERT result = x"00000004"
+                    REPORT "the fourth add should produce 4 in x6"
+                    SEVERITY ERROR;
+            WHEN 70 =>
+                ASSERT result = x"00000005"
+                    REPORT "the fifth add should produce 5 in x6"
+                    SEVERITY ERROR;
+            WHEN 82 =>
+                ASSERT result = x"00000005"
+                    REPORT "lw x10 should read the stored value 5 from address 264"
+                    SEVERITY ERROR;
+            WHEN OTHERS =>
+                NULL;
+        END CASE;
     END PROCESS;
 
 END ARCHITECTURE;
