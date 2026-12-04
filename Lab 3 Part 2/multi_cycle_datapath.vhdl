@@ -15,24 +15,29 @@ USE IEEE.STD_LOGIC_1164.ALL;
 USE IEEE.NUMERIC_STD.ALL;
 
 ENTITY multi_cycle_datapath IS
+    GENERIC (
+        USE_RV32I_TEST_MEMORY : BOOLEAN := FALSE
+    );
     PORT (
-        clock       : IN STD_LOGIC;
-        adr_src     : IN STD_LOGIC;
-        pc_write    : IN STD_LOGIC;
-        ir_write    : IN STD_LOGIC;
-        mem_write   : IN STD_LOGIC;
-        reg_write   : IN STD_LOGIC;
-        output_en   : IN STD_LOGIC;
-        result_src  : IN STD_LOGIC_VECTOR(1 DOWNTO 0);
-        imm_sel     : IN STD_LOGIC_VECTOR(2 DOWNTO 0);
-        alu_src_a   : IN STD_LOGIC_VECTOR(1 DOWNTO 0);
-        alu_src_b   : IN STD_LOGIC_VECTOR(1 DOWNTO 0);
-        alu_ctrl    : IN STD_LOGIC_VECTOR(2 DOWNTO 0);
-        op_code     : OUT STD_LOGIC_VECTOR(6 DOWNTO 0);
-        funct3      : OUT STD_LOGIC_VECTOR(2 DOWNTO 0);
-        funct7_bit5 : OUT STD_LOGIC;
-        zero_flag   : OUT STD_LOGIC;
-        dp_out      : OUT STD_LOGIC_VECTOR(31 DOWNTO 0)
+        clock           : IN STD_LOGIC;
+        adr_src         : IN STD_LOGIC;
+        pc_write        : IN STD_LOGIC;
+        ir_write        : IN STD_LOGIC;
+        mem_write       : IN STD_LOGIC;
+        reg_write       : IN STD_LOGIC;
+        output_en       : IN STD_LOGIC;
+        result_src      : IN STD_LOGIC_VECTOR(1 DOWNTO 0);
+        imm_sel         : IN STD_LOGIC_VECTOR(2 DOWNTO 0);
+        alu_src_a       : IN STD_LOGIC_VECTOR(1 DOWNTO 0);
+        alu_src_b       : IN STD_LOGIC_VECTOR(1 DOWNTO 0);
+        alu_ctrl        : IN STD_LOGIC_VECTOR(2 DOWNTO 0);
+        op_code         : OUT STD_LOGIC_VECTOR(6 DOWNTO 0);
+        funct3          : OUT STD_LOGIC_VECTOR(2 DOWNTO 0);
+        funct7_bit5     : OUT STD_LOGIC;
+        zero_flag       : OUT STD_LOGIC;
+        negative_flag   : OUT STD_LOGIC;
+        overflow_flag   : OUT STD_LOGIC;
+        dp_out          : OUT STD_LOGIC_VECTOR(31 DOWNTO 0)
     );
 END ENTITY;
 
@@ -73,14 +78,27 @@ BEGIN
             sel   => adr_src
         );
 
-    dp_memory : ENTITY work.combined_mem(rtl)
-        PORT MAP(
-            clock      => clock,
-            write_en   => mem_write,
-            address    => address,
-            write_data => rs2_reg,
-            data       => read_data
-        );
+    original_program_memory : IF NOT USE_RV32I_TEST_MEMORY GENERATE
+        dp_memory : ENTITY work.combined_mem(rtl)
+            PORT MAP(
+                clock      => clock,
+                write_en   => mem_write,
+                address    => address,
+                write_data => rs2_reg,
+                data       => read_data
+            );
+    END GENERATE;
+
+    rv32i_test_program_memory : IF USE_RV32I_TEST_MEMORY GENERATE
+        dp_memory : ENTITY work.combined_mem_rv32i(rtl)
+            PORT MAP(
+                clock      => clock,
+                write_en   => mem_write,
+                address    => address,
+                write_data => rs2_reg,
+                data       => read_data
+            );
+    END GENERATE;
 
     dp_pc_reg : ENTITY work.register_32(Behavioral)
         PORT MAP(
@@ -163,11 +181,13 @@ BEGIN
 
     dp_alu : ENTITY work.alu(behavioral)
         PORT MAP(
-            src_a     => src_a,
-            src_b     => src_b,
-            alu_ctrl  => alu_ctrl,
-            result    => alu_result,
-            zero_flag => zero_flag
+            src_a           => src_a,
+            src_b           => src_b,
+            alu_ctrl        => alu_ctrl,
+            result          => alu_result,
+            zero_flag       => zero_flag,
+            negative_flag   => negative_flag,
+            overflow_flag   => overflow_flag
         );
 
     dp_alu_reg : ENTITY work.register_32(Behavioral)

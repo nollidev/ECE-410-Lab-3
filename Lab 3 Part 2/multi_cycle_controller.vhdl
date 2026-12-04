@@ -18,23 +18,25 @@ USE IEEE.NUMERIC_STD.ALL;
 
 ENTITY multi_cycle_controller IS
     PORT (
-        clock       : IN  STD_LOGIC;
-        reset       : IN  STD_LOGIC;
-        op_code     : IN  STD_LOGIC_VECTOR(6 DOWNTO 0);
-        funct3      : IN  STD_LOGIC_VECTOR(2 DOWNTO 0);
-        funct7_bit5 : IN  STD_LOGIC;
-        zero_flag   : IN  STD_LOGIC;
-        output_en   : OUT STD_LOGIC;
-        adr_src     : OUT STD_LOGIC;
-        pc_write    : OUT STD_LOGIC;
-        ir_write    : OUT STD_LOGIC;
-        mem_write   : OUT STD_LOGIC;
-        reg_write   : OUT STD_LOGIC;
-        result_src  : OUT STD_LOGIC_VECTOR(1 DOWNTO 0);
-        imm_sel     : OUT STD_LOGIC_VECTOR(2 DOWNTO 0);
-        alu_src_a   : OUT STD_LOGIC_VECTOR(1 DOWNTO 0);
-        alu_src_b   : OUT STD_LOGIC_VECTOR(1 DOWNTO 0);
-        alu_ctrl    : OUT STD_LOGIC_VECTOR(2 DOWNTO 0)
+        clock           : IN  STD_LOGIC;
+        reset           : IN  STD_LOGIC;
+        op_code         : IN  STD_LOGIC_VECTOR(6 DOWNTO 0);
+        funct3          : IN  STD_LOGIC_VECTOR(2 DOWNTO 0);
+        funct7_bit5     : IN  STD_LOGIC;
+        zero_flag       : IN  STD_LOGIC;
+        negative_flag   : IN  STD_LOGIC;
+        overflow_flag   : IN  STD_LOGIC;
+        output_en       : OUT STD_LOGIC;
+        adr_src         : OUT STD_LOGIC;
+        pc_write        : OUT STD_LOGIC;
+        ir_write        : OUT STD_LOGIC;
+        mem_write       : OUT STD_LOGIC;
+        reg_write       : OUT STD_LOGIC;
+        result_src      : OUT STD_LOGIC_VECTOR(1 DOWNTO 0);
+        imm_sel         : OUT STD_LOGIC_VECTOR(2 DOWNTO 0);
+        alu_src_a       : OUT STD_LOGIC_VECTOR(1 DOWNTO 0);
+        alu_src_b       : OUT STD_LOGIC_VECTOR(1 DOWNTO 0);
+        alu_ctrl        : OUT STD_LOGIC_VECTOR(2 DOWNTO 0)
     );
 END multi_cycle_controller;
 
@@ -43,7 +45,7 @@ ARCHITECTURE behavioral OF multi_cycle_controller IS
     --------------------------------------------------------------------------
     -- State and Instruction Type Definitions
     --------------------------------------------------------------------------
-    TYPE instr IS (LW, SW, ADD, ADDI, BEQ, BLT, JALR, NOP);
+    TYPE instr IS (LW, SW, ADD, ADDI, BEQ, BLT, JALR, NOP, HALT);
     TYPE instruction_type IS (U, J, I, S, B, R);
     TYPE state_type IS (
         RESET_INIT,
@@ -55,7 +57,9 @@ ARCHITECTURE behavioral OF multi_cycle_controller IS
         ALU_EX,
         ALU_WB,
         MEM_W,
-        BRANCH
+        BRANCH,
+        JUMP,
+        STOP
     );
 
     SIGNAL current_state, next_state : state_type := RESET_INIT;
@@ -65,13 +69,13 @@ ARCHITECTURE behavioral OF multi_cycle_controller IS
     --------------------------------------------------------------------------
     -- Opcode definitions
     --------------------------------------------------------------------------
-    CONSTANT OPCODE_LW   : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0000011";
-    CONSTANT OPCODE_SW   : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0100011";
-    CONSTANT OPCODE_ADD  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0110011";
-    CONSTANT OPCODE_ADDI : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0010011";
-    CONSTANT OPCODE_BEQ  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100011";
-    CONSTANT OPCODE_BLT  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100011";
-    CONSTANT OPCODE_JALR : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100111";
+    CONSTANT OPCODE_LW      : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0000011";
+    CONSTANT OPCODE_SW      : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0100011";
+    CONSTANT OPCODE_ADD     : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0110011";
+    CONSTANT OPCODE_ADDI    : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0010011";
+    CONSTANT OPCODE_BRANCH  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100011";
+    CONSTANT OPCODE_JALR    : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100111";
+    CONSTANT OPCODE_HALT    : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0000000";
 
     --------------------------------------------------------------------------
     -- funct_3 definitions
@@ -141,7 +145,7 @@ BEGIN
                 instruction  <= ADD;
             WHEN OPCODE_ADDI => 
                 instruction  <= ADDI;
-            WHEN OPCODE_BEQ | OPCODE_BLT =>
+            WHEN OPCODE_BRANCH =>
                 CASE funct3 IS 
                     WHEN FUNCT3_BEQ =>
                         instruction <= BEQ;
@@ -152,6 +156,8 @@ BEGIN
                 END CASE;
             WHEN OPCODE_JALR =>
                 instruction  <= JALR;
+            WHEN OPCODE_HALT  =>
+                instruction  <= HALT;
             WHEN OTHERS =>
                 instruction <= NOP;
         END CASE;
@@ -161,7 +167,7 @@ BEGIN
         instr_type <=
             R WHEN OPCODE_ADD,
             S WHEN OPCODE_SW,
-            B WHEN OPCODE_BEQ | OPCODE_BLT,
+            B WHEN OPCODE_BRANCH,
             I WHEN OTHERS;
 
     imm_sel_s <= imm_code(instr_type);
@@ -183,7 +189,15 @@ BEGIN
     --------------------------------------------------------------------------
     -- Combinational process: next state and control signal logic
     --------------------------------------------------------------------------
-    PROCESS (current_state, op_code, funct3, instruction, zero_flag)
+    PROCESS (
+        current_state,
+        op_code,
+        funct3,
+        instruction,
+        zero_flag,
+        negative_flag,
+        overflow_flag
+    )
     BEGIN
         -- Default control signal values
         -- Instruction register and program counter updates
@@ -215,17 +229,24 @@ BEGIN
                 pc_write_s   <= '1';
 
             WHEN DECODE =>
-                CASE op_code IS
-                    WHEN OPCODE_LW | OPCODE_SW =>
+                CASE instruction IS
+                    WHEN LW | SW    =>
                         next_state   <= MEM_ADR;
 
-                    WHEN OPCODE_ADD | OPCODE_ADDI =>
+                    WHEN ADD | ADDI =>
                         next_state   <= ALU_EX;
 
-                    WHEN OPCODE_BEQ | OPCODE_BLT =>
+                    WHEN BEQ | BLT  =>
                         next_state   <= BRANCH;
                         alu_src_a_s  <= "00";
                         alu_src_b_s  <= "01";
+
+                    WHEN JALR       =>
+                        next_state   <= ALU_WB;
+                        alu_src_a_s  <= "00";
+
+                    WHEN HALT =>
+                        next_state   <= STOP;
 
                     WHEN OTHERS =>
                         NULL;
@@ -259,14 +280,18 @@ BEGIN
             WHEN ALU_EX =>
                 next_state      <= ALU_WB;
                 alu_src_a_s     <= "10";
-                IF op_code = OPCODE_ADDI then
-                    alu_src_b_s <= "01";
-                ELSE 
+                IF instruction = ADD then
                     alu_src_b_s <= "00";
+                ELSE
+                    alu_src_b_s <= "01";
                 END IF;
 
             WHEN ALU_WB =>
-                next_state   <= FETCH;
+                IF instruction = JALR THEN
+                    next_state <= JUMP;
+                ELSE
+                    next_state <= FETCH;
+                END IF;
                 result_src_s <= "00";
                 reg_write_s  <= '1';
 
@@ -282,10 +307,20 @@ BEGIN
                 alu_src_b_s  <= "00";
                 alu_ctrl_s   <= "101";
                 result_src_s <= "00";
-                pc_write_s   <= 
-                    zero_flag WHEN instruction = BEQ,
-                    '1'       WHEN instruction = BLT,   -- TODO: what should go here?
-                    '0'       WHEN OTHERS;
+                IF instruction = BLT THEN
+                    pc_write_s <= negative_flag XOR overflow_flag;
+                ELSIF instruction = BEQ THEN
+                    pc_write_s <= zero_flag;
+                END IF;
+
+            WHEN JUMP =>
+                next_state  <= FETCH;
+                alu_src_a_s <= "10";
+                alu_src_b_s <= "01";
+                pc_write_s  <= '1';
+
+            WHEN STOP =>
+                next_state <= STOP;
 
             WHEN OTHERS =>
                 next_state <= FETCH;
