@@ -43,7 +43,7 @@ ARCHITECTURE behavioral OF multi_cycle_controller IS
     --------------------------------------------------------------------------
     -- State and Instruction Type Definitions
     --------------------------------------------------------------------------
-    TYPE instr IS (LW, SW, ADD, BEQ, NOP);
+    TYPE instr IS (LW, SW, ADD, ADDI, BEQ, BLT, JALR, NOP);
     TYPE instruction_type IS (U, J, I, S, B, R);
     TYPE state_type IS (
         RESET_INIT,
@@ -65,12 +65,26 @@ ARCHITECTURE behavioral OF multi_cycle_controller IS
     --------------------------------------------------------------------------
     -- Opcode definitions
     --------------------------------------------------------------------------
-    CONSTANT OPCODE_LW  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0000011";
-    CONSTANT OPCODE_SW  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0100011";
-    CONSTANT OPCODE_ADD : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0110011";
-    CONSTANT OPCODE_BEQ : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100011";
+    CONSTANT OPCODE_LW   : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0000011";
+    CONSTANT OPCODE_SW   : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0100011";
+    CONSTANT OPCODE_ADD  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0110011";
+    CONSTANT OPCODE_ADDI : STD_LOGIC_VECTOR(6 DOWNTO 0) := "0010011";
+    CONSTANT OPCODE_BEQ  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100011";
+    CONSTANT OPCODE_BLT  : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100011";
+    CONSTANT OPCODE_JALR : STD_LOGIC_VECTOR(6 DOWNTO 0) := "1100111";
 
-    TYPE imm_codes IS ARRAY (instruction_type) OF STD_LOGIC_VECTOR(2 DOWNTO 0);
+    --------------------------------------------------------------------------
+    -- funct_3 definitions
+    --------------------------------------------------------------------------
+    -- CONSTANT FUNCT3_LW   : STD_LOGIC_VECTOR(2 DOWNTO 0) := "010";
+    -- CONSTANT FUNCT3_SW   : STD_LOGIC_VECTOR(2 DOWNTO 0) := "010";
+    -- CONSTANT FUNCT3_ADD  : STD_LOGIC_VECTOR(2 DOWNTO 0) := "000";
+    -- CONSTANT FUNCT3_ADDI : STD_LOGIC_VECTOR(2 DOWNTO 0) := "000";
+    CONSTANT FUNCT3_BEQ  : STD_LOGIC_VECTOR(2 DOWNTO 0) := "000";
+    CONSTANT FUNCT3_BLT  : STD_LOGIC_VECTOR(2 DOWNTO 0) := "100";
+    -- CONSTANT FUNCT3_JALR : STD_LOGIC_VECTOR(2 DOWNTO 0) := "000";
+
+   TYPE imm_codes IS ARRAY (instruction_type) OF STD_LOGIC_VECTOR(2 DOWNTO 0);
     CONSTANT imm_code : imm_codes := (
         U => "000",
         J => "001",
@@ -116,20 +130,39 @@ BEGIN
     --------------------------------------------------------------------------
     -- Instruction decoding and immediate selection
     --------------------------------------------------------------------------
-    WITH op_code SELECT
-        instruction <=
-            LW  WHEN OPCODE_LW,
-            SW  WHEN OPCODE_SW,
-            ADD WHEN OPCODE_ADD,
-            BEQ WHEN OPCODE_BEQ,
-            NOP WHEN OTHERS;
+    PROCESS (op_code, funct3)
+    BEGIN
+        CASE op_code IS
+            WHEN OPCODE_LW   =>
+                instruction  <= LW;
+            WHEN OPCODE_SW   =>
+                instruction  <= SW;
+            WHEN OPCODE_ADD  => 
+                instruction  <= ADD;
+            WHEN OPCODE_ADDI => 
+                instruction  <= ADDI;
+            WHEN OPCODE_BEQ | OPCODE_BLT =>
+                CASE funct3 IS 
+                    WHEN FUNCT3_BEQ =>
+                        instruction <= BEQ;
+                    WHEN FUNCT3_BLT =>
+                        instruction <= BLT;
+                    WHEN OTHERS =>
+                        instruction <= NOP;
+                END CASE;
+            WHEN OPCODE_JALR =>
+                instruction  <= JALR;
+            WHEN OTHERS =>
+                instruction <= NOP;
+        END CASE;
+    END PROCESS;
 
     WITH op_code SELECT
         instr_type <=
-            I WHEN OPCODE_LW,
+            R WHEN OPCODE_ADD,
             S WHEN OPCODE_SW,
-            B WHEN OPCODE_BEQ,
-            R WHEN OTHERS;
+            B WHEN OPCODE_BEQ | OPCODE_BLT,
+            I WHEN OTHERS;
 
     imm_sel_s <= imm_code(instr_type);
 
@@ -150,7 +183,7 @@ BEGIN
     --------------------------------------------------------------------------
     -- Combinational process: next state and control signal logic
     --------------------------------------------------------------------------
-    PROCESS (current_state, op_code, instruction, zero_flag)
+    PROCESS (current_state, op_code, funct3, instruction, zero_flag)
     BEGIN
         -- Default control signal values
         -- Instruction register and program counter updates
@@ -186,10 +219,10 @@ BEGIN
                     WHEN OPCODE_LW | OPCODE_SW =>
                         next_state   <= MEM_ADR;
 
-                    WHEN OPCODE_ADD =>
+                    WHEN OPCODE_ADD | OPCODE_ADDI =>
                         next_state   <= ALU_EX;
 
-                    WHEN OPCODE_BEQ =>
+                    WHEN OPCODE_BEQ | OPCODE_BLT =>
                         next_state   <= BRANCH;
                         alu_src_a_s  <= "00";
                         alu_src_b_s  <= "01";
@@ -224,9 +257,13 @@ BEGIN
                 reg_write_s  <= '1';
 
             WHEN ALU_EX =>
-                next_state   <= ALU_WB;
-                alu_src_a_s  <= "10";
-                alu_src_b_s  <= "00";
+                next_state      <= ALU_WB;
+                alu_src_a_s     <= "10";
+                IF op_code = OPCODE_ADDI then
+                    alu_src_b_s <= "01";
+                ELSE 
+                    alu_src_b_s <= "00";
+                END IF;
 
             WHEN ALU_WB =>
                 next_state   <= FETCH;
@@ -245,7 +282,10 @@ BEGIN
                 alu_src_b_s  <= "00";
                 alu_ctrl_s   <= "101";
                 result_src_s <= "00";
-                pc_write_s   <= zero_flag;
+                pc_write_s   <= 
+                    zero_flag WHEN instruction = BEQ,
+                    '1'       WHEN instruction = BLT,   -- TODO: what should go here?
+                    '0'       WHEN OTHERS;
 
             WHEN OTHERS =>
                 next_state <= FETCH;
