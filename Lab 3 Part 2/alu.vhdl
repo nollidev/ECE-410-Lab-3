@@ -36,7 +36,7 @@ BEGIN
 
     zero_flag <= '1' WHEN alu_out = x"00000000" ELSE '0';
 
-    negative_flag <= '1' WHEN alu_out(31) = '1';
+    negative_flag <= '1' WHEN alu_out(31) = '1' ELSE '0';
     
     overflow_flag <= '1' WHEN
         (alu_ctrl = "100" AND src_a(31) = src_b(31) AND alu_out(31) /= src_a(31)) OR
