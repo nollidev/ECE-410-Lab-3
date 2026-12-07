@@ -1,13 +1,13 @@
 start:
-    addi sp, x0, 1024        # set up stack (adjust for your memory map)
+    addi sp, x0, 1024        # stack pointer initialization 
     addi a0, x0, 10          # n = 10
     jalr ra, %lo(fib)(x0)    # call fib
 halt:
-    beq  x0, x0, halt        # a0 = 55
-
+    halt
+    
 fib:
     addi t0, x0, 2
-    blt  a0, t0, done        # n < 2: return n
+    blt  a0, t0, done        # n < 2: return n (base case)
 
     addi sp, sp, -16
     sw   ra, 12(sp)
