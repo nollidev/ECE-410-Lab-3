@@ -21,7 +21,7 @@ fib:
     addi a0, s0, -2
     jalr ra, %lo(fib)(x0)    # fib(n-2)
     lw   t0, 4(sp)
-    add  a0, a0, t0
+    add  a0, a0, t0          # fib(n-1) + fib(n-2)
 
     lw   s0, 8(sp)
     lw   ra, 12(sp)
